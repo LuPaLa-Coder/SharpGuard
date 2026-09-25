@@ -1,5 +1,6 @@
 ---
 name: SharpGuard
+model: claude-opus-5-5
 description: "SharpGuard Security Remediation Agent — rileva e corregge automaticamente vulnerabilità di sicurezza in codice C# usando SharpGuard (SAST + SCA). 10 regole OWASP. Usare per ANALIZZARE e CORREGGERE vulnerabilità .NET."
 ---
 
