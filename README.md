@@ -1,37 +1,37 @@
 # SharpGuard
 
-.NET security analysis tool — **SAST** (Static Application Security Testing) + **SCA** (Software Composition Analysis).
+.NET SAST/SCA vulnerability scanner powered by Roslyn.
 
-Analizza codice C# per vulnerabilità di sicurezza, correlandole a **CWE** e **CVE**. Distribuibile in due modalità che condividono lo stesso motore di regole.
+SharpGuard analyzes C# code for security vulnerabilities (**SAST**, Static Application Security Testing) and scans NuGet dependencies for known CVEs (**SCA**, Software Composition Analysis). Findings are mapped to **CWE** and cover the OWASP Top 10. It ships in two flavors that share the same rule engine.
 
-## Caratteristiche
+## Features
 
-- **10 regole SAST** che coprono le vulnerabilità OWASP Top 10 (SQL injection, XXE, deserializzazione insicura, crittografia debole, ecc.)
-- **SCA via OSV.dev** — scansione delle dipendenze NuGet per CVE note
-- **Due modalità di deployment:**
-  - **CLI standalone** — analisi completa con report Console/JSON/SARIF
-  - **Roslyn Analyzer** — warning/error a tempo di compilazione direttamente in IDE e `dotnet build`
-- **SARIF v2.1.0** per integrazione con GitHub Code Scanning e Azure DevOps
-- **Regole condivise** — la logica di detection è scritta una volta sola in `SharpGuard.Core` e consumata sia dal CLI che dall'Analyzer
+- **10 SAST rules** covering OWASP Top 10 (SQL injection, command injection, path traversal, insecure deserialization, hardcoded secrets, XXE, weak cryptography and more), each mapped to a CWE
+- **SCA via OSV.dev** — NuGet dependency scanning for known vulnerabilities
+- **Two deployment modes:**
+  - **Standalone CLI** (`dotnet tool`) — full analysis with Console, JSON and SARIF output
+  - **Roslyn Analyzer** — warnings/errors at build time, in the IDE and in `dotnet build`
+- **SARIF 2.1.0** output for GitHub Code Scanning and Azure DevOps
+- **Shared rules** — detection logic lives in `SharpGuard.Core` and is consumed by both the CLI and the Analyzer
 
 ## Quick Start
 
-### CLI Tool
+### CLI tool
 
 ```bash
-# Installa come dotnet global tool
+# Install as a global dotnet tool
 dotnet tool install --global SharpGuard
 
-# Analizza una soluzione
+# Analyze a solution
 SharpGuard analyze --path ./MySolution.sln --format sarif --output results.sarif
 
-# Analizza con soglia di severità e fail-on-findings per CI
+# Severity threshold and non-zero exit code for CI
 SharpGuard analyze --path ./src --severity-threshold high --fail-on-findings
 ```
 
 ### Roslyn Analyzer
 
-Aggiungi al `.csproj`:
+Add to your `.csproj`:
 
 ```xml
 <PackageReference Include="SharpGuard.Analyzers" Version="1.0.0">
@@ -40,22 +40,22 @@ Aggiungi al `.csproj`:
 </PackageReference>
 ```
 
-I warning appariranno automaticamente in `dotnet build`, Visual Studio e Rider.
+Warnings show up automatically in `dotnet build`, Visual Studio and Rider.
 
-## Opzioni CLI
+## CLI options
 
-| Opzione | Default | Descrizione |
-|---------|---------|-------------|
-| `--path`, `-p` | *(required)* | Percorso a `.sln`, `.csproj` o directory |
-| `--format`, `-f` | `console` | Formato output: `console`, `json`, `sarif` |
-| `--output`, `-o` | stdout | File di output |
-| `--severity-threshold`, `-s` | *(tutte)* | Soglia minima: `critical`, `high`, `medium`, `low`, `info` |
-| `--offline` | `false` | Salta le chiamate di rete SCA (usa solo cache) |
-| `--fail-on-findings` | `false` | Exit code 1 se ci sono finding |
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--path`, `-p` | *(required)* | Path to a `.sln`, `.csproj` or directory |
+| `--format`, `-f` | `console` | Output format: `console`, `json`, `sarif` |
+| `--output`, `-o` | stdout | Output file |
+| `--severity-threshold`, `-s` | *(all)* | Minimum severity: `critical`, `high`, `medium`, `low`, `info` |
+| `--offline` | `false` | Skip SCA network calls (cache only) |
+| `--fail-on-findings` | `false` | Exit with code 1 when findings are reported |
 
-## Regole SAST
+## SAST rules
 
-| ID | Nome | CWE | Severità |
+| ID | Name | CWE | Severity |
 |----|------|-----|----------|
 | SG0001 | SQL Injection | CWE-89 | High |
 | SG0002 | Command Injection | CWE-78 | High |
@@ -68,22 +68,22 @@ I warning appariranno automaticamente in `dotnet build`, Visual Studio e Rider.
 | SG0009 | TLS Validation Disabled | CWE-295 | High |
 | SG0010 | Sensitive Data Logging | CWE-532 | Medium |
 
-## Configurazione Severità (.editorconfig)
+## Severity configuration (.editorconfig)
 
-La severità di ogni regola è configurabile via `.editorconfig`:
+Rule severity is configurable through `.editorconfig`:
 
 ```ini
 [*.cs]
-# Tratta SQL injection come error
+# Treat SQL injection as an error
 dotnet_diagnostic.SG0001.severity = error
 
-# Disabilita la regola per i test
+# Disable the rule for tests
 dotnet_diagnostic.SG0010.severity = none
 ```
 
-## Integrazione CI
+## CI integration
 
-### GitHub Actions
+### GitHub Code Scanning (SARIF)
 
 ```yaml
 - name: Run SharpGuard
@@ -92,6 +92,7 @@ dotnet_diagnostic.SG0010.severity = none
     SharpGuard analyze --path ./src --format sarif --output sharpguard.sarif --fail-on-findings
 
 - name: Upload SARIF
+  if: always()
   uses: github/codeql-action/upload-sarif@v3
   with:
     sarif_file: sharpguard.sarif
@@ -109,62 +110,54 @@ dotnet_diagnostic.SG0010.severity = none
 - script: SharpGuard analyze --path $(Build.SourcesDirectory) --format sarif --output $(Build.ArtifactStagingDirectory)/sharpguard.sarif
 ```
 
-## Build da Sorgente
+## Build from source
 
 ```bash
-# Prerequisiti: .NET 8 SDK
-
-# Clona
+# Prerequisites: .NET 8 SDK
 git clone https://github.com/Lupala-coder/SharpGuard.git
 cd SharpGuard
 
-# Build
 dotnet build SharpGuard.sln
-
-# Test (37 test)
 dotnet test SharpGuard.sln
 
-# Pack CLI tool
+# Pack the CLI tool
 dotnet pack src/SharpGuard.Cli/SharpGuard.Cli.csproj -c Release
 
-# Pack Analyzer NuGet
+# Pack the Analyzer
 dotnet pack src/SharpGuard.Analyzers/SharpGuard.Analyzers.csproj -c Release
 ```
 
-## Architettura
+## Architecture
 
 ```
 src/
-  SharpGuard.Core         — Astrazioni (ISecurityRule) e 10 regole SAST. Zero I/O.
-  SharpGuard.Analyzers    — DiagnosticAnalyzer + CodeFixProvider. Packaging NuGet.
-  SharpGuard.Sca          — Client OSV.dev + cache. Solo lato CLI.
-  SharpGuard.Reporting    — Reporter Console/JSON/SARIF (pattern Strategy).
-  SharpGuard.Cli          — Front-end CLI con System.CommandLine.
-
-tests/
-  SharpGuard.Core.Tests        — Test per ogni regola (25 test)
-  SharpGuard.Analyzers.Tests   — Test analyzer (6 test)
-  SharpGuard.Sca.Tests         — Test SCA (6 test)
+  SharpGuard.Core         — Abstractions (ISecurityRule) and the 10 SAST rules. No I/O.
+  SharpGuard.Analyzers    — DiagnosticAnalyzer + CodeFixProvider. NuGet packaging.
+  SharpGuard.Sca          — OSV.dev client + cache. CLI only.
+  SharpGuard.Reporting    — Console/JSON/SARIF reporters (Strategy pattern).
+  SharpGuard.Cli          — CLI front-end built on System.CommandLine.
 ```
 
-### Come Core viene condiviso tra CLI e Analyzer
+`SharpGuard.Core` (netstandard2.0) holds `ISecurityRule`, `SecurityRuleBase` and every rule. It does no network or filesystem I/O, only Roslyn analysis. Both the CLI and the Analyzer reference it and call `RuleFactory.CreateAll()`.
 
-`SharpGuard.Core` (netstandard2.0) contiene `ISecurityRule`, `SecurityRuleBase` e tutte le 10 regole. Non fa I/O di rete né filesystem — solo analisi Roslyn. Sia il CLI che l'Analyzer referenziano questo progetto e chiamano `RuleFactory.CreateAll()` per ottenere le regole.
+SCA stays out of the Analyzer: it needs HTTP calls to `api.osv.dev`, `.csproj` parsing and a filesystem cache, while a Roslyn analyzer must be fast, deterministic and concurrent-safe.
 
-### Perché la SCA resta fuori dall'Analyzer
+### Avoiding false positives
 
-L'SCA richiede chiamate HTTP a `api.osv.dev`, parsing di file `.csproj`, e cache su filesystem. Un Roslyn Analyzer deve essere veloce, deterministico, concurrent-safe e senza I/O di rete. La SCA è disponibile solo nel CLI.
+- **No text matching**: every rule resolves types and methods through `SemanticModel.GetSymbolInfo()`
+- **Context-aware**: a string alone is not enough; it must reach a sensitive sink (e.g. `SqlCommand`, `Process.Start`)
+- **Best effort**: projects that do not compile are analyzed as far as possible, skipping problematic nodes
 
-### Scelte anti-falsi-positivi
+## Related tools
 
-- **Mai match testuali**: ogni regola usa `SemanticModel.GetSymbolInfo()` per risolvere tipi e metodi
-- **Analisi del contesto**: non basta trovare una stringa — verifichiamo che sia usata in un contesto sensibile (es. `SqlCommand`, `Process.Start`)
-- **Best effort**: progetti non compilabili vengono analizzati al meglio, con skip dei nodi problematici
+- [OSV.dev](https://osv.dev) — vulnerability database used for SCA
+- [SARIF](https://sarifweb.azurewebsites.net/) — static analysis results format
+- [GitHub Code Scanning](https://docs.github.com/en/code-security/code-scanning) — consumes the SARIF output
 
-## Licenza
+## License
 
-MIT — vedi [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).
 
-## Autore
+## Author
 
-Paolino Salmone — [https://lupala.com](https://lupala.com)
+Paolino Salamone — [https://lupala.com](https://lupala.com)
