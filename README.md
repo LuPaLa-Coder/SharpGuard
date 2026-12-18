@@ -179,7 +179,19 @@ dotnet_diagnostic.SG0010.severity = none
 
 ## Build from source
 
-The source repository is private. The CLI is distributed as a NuGet dotnet tool; documentation and release notes live at <https://sharpguard.lupala.com>.
+```bash
+# Prerequisites: .NET 8 SDK
+git clone https://github.com/LuPaLa-Coder/SharpGuard.git
+cd SharpGuard
+
+dotnet build SharpGuard.sln
+dotnet test SharpGuard.sln
+
+# Pack the CLI tool
+dotnet pack src/SharpGuard.Cli/SharpGuard.Cli.csproj -c Release
+```
+
+Documentation and release notes live at <https://sharpguard.lupala.com>.
 
 ## Architecture
 
@@ -211,6 +223,7 @@ SCA stays out of the Analyzer: it needs HTTP calls to `api.osv.dev`, `.csproj` p
 
 ## Links
 
+- Source: <https://github.com/LuPaLa-Coder/SharpGuard>
 - Website and documentation: <https://sharpguard.lupala.com> (Italian and English)
 - NuGet: <https://www.nuget.org/packages/SharpGuard>
 

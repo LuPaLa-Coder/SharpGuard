@@ -792,6 +792,7 @@ Imposta `--source-root` alla radice del repository: GitHub e Azure DevOps risolv
 | Versione (CLI) | `2.0.0` |
 | Autore | Paolino Salamone |
 | Licenza | MIT |
+| Repository | [github.com/LuPaLa-Coder/SharpGuard](https://github.com/LuPaLa-Coder/SharpGuard) |
 | Sito | [sharpguard.lupala.com](https://sharpguard.lupala.com) |
 | Sito web | [lupala.com](https://lupala.com) |
 
@@ -806,7 +807,7 @@ Imposta `--source-root` alla radice del repository: GitHub e Azure DevOps risolv
 
 ## Licenza
 
-MIT — testo su [sharpguard.lupala.com/licenza.html](https://sharpguard.lupala.com/licenza.html).
+MIT — vedi [LICENSE](https://github.com/LuPaLa-Coder/SharpGuard/blob/main/LICENSE).
 
 ## Autore
 
