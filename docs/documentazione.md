@@ -79,6 +79,8 @@ dotnet tool install SharpGuard
 
 ### 2.3 Analyzer — `PackageReference`
 
+> **Non pubblicato.** Il pacchetto `SharpGuard.Analyzers` esiste nel sorgente ma non è su NuGet: viene rilasciata solo la CLI. Le istruzioni seguenti valgono solo per build locali del pacchetto.
+
 Nel `.csproj` del progetto da analizzare:
 
 ```xml
@@ -198,6 +200,8 @@ SharpGuard analyze -p ./src/Services/AuthService.cs
 ## 5. NuGet Analyzer — Utilizzo
 
 ### 5.1 Come funziona
+
+> **Non pubblicato.** Oggi si rilascia solo la CLI; questa sezione descrive l'Analyzer del sorgente.
 
 Il pacchetto `SharpGuard.Analyzers` contiene 20 `DiagnosticAnalyzer` eseguiti dal compilatore Roslyn. Ogni analyzer è registrato per un `SyntaxKind` specifico, esecuzione **concurrente** (`EnableConcurrentExecution`) e **thread-safe**. I file generati automaticamente (`.g.cs`) vengono ignorati.
 

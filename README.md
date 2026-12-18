@@ -8,9 +8,8 @@ SharpGuard analyzes C# code for security vulnerabilities (**SAST**, Static Appli
 
 - **20 SAST rules** covering OWASP Top 10 (SQL injection, command injection, path traversal, insecure deserialization, hardcoded secrets, XXE, weak cryptography, XSS, SSRF and more), each mapped to a CWE
 - **SCA via OSV.dev** — NuGet dependency scanning for known vulnerabilities
-- **Two deployment modes:**
-  - **Standalone CLI** (`dotnet tool`) — full analysis with Console, JSON and SARIF output
-  - **Roslyn Analyzer** — warnings/errors at build time, in the IDE and in `dotnet build`
+- **Standalone CLI** (`dotnet tool`) — full analysis with Console, JSON, SARIF and CycloneDX output
+- A Roslyn Analyzer project exists in the source but is **not published**: only the CLI is released
 - **Deterministic reports**: same input and same OSV answer give byte-identical output (stable ordering, relative paths, stable finding fingerprints); timestamps live in a separate `run` block
 - **Policy and baseline**: versioned policy file with justified, expiring exceptions; baseline to report only new findings
 - **CycloneDX 1.5 SBOM** with transitive dependencies and licenses read from the local NuGet cache
@@ -32,18 +31,9 @@ SharpGuard analyze --path ./MySolution.sln --format sarif --output results.sarif
 SharpGuard analyze --path ./src --severity-threshold high --fail-on-findings
 ```
 
-### Roslyn Analyzer
+### IDEs
 
-Add to your `.csproj`:
-
-```xml
-<PackageReference Include="SharpGuard.Analyzers" Version="1.0.0">
-  <PrivateAssets>all</PrivateAssets>
-  <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
-</PackageReference>
-```
-
-Warnings show up automatically in `dotnet build`, Visual Studio and Rider.
+There is no Visual Studio or Rider extension. Run the CLI from a terminal or as an external tool; SARIF output (`--format sarif`) can be opened in both IDEs.
 
 ## CLI options
 
