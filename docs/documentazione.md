@@ -2,7 +2,7 @@
 
 > **Strumento di analisi della sicurezza per .NET**  
 > SAST (Static Application Security Testing) + SCA (Software Composition Analysis)  
-> Versione 1.0.0 | Licenza MIT | [https://sharpguard.lupala.com](https://sharpguard.lupala.com)
+> Versione 2.0.0 | Licenza MIT | [https://sharpguard.lupala.com](https://sharpguard.lupala.com)
 
 ---
 
@@ -496,21 +496,27 @@ try {
 
 ```
 Progetto (.csproj/.sln)
-  → Estrai PackageReference (XDocument)
+  → Pacchetti: packages.lock.json (diretti + transitivi) · Directory.Packages.props
+    (versioni centralizzate, VersionOverride) · packages.config · csproj
+    → Versione non risolvibile ($(Prop), range, nessuna versione)? → "unresolved", niente query
     → Cache? (~/.sharpguard/cache/, TTL 24h)
       → Cache valida: usa dati locali
       → Non in cache/scaduta: POST https://api.osv.dev/v1/query
         → Salva in cache
-  → List<VulnerabilityResult>
+  → List<VulnerabilityResult> ordinata per nome e versione
 ```
+
+Se un `packages.lock.json` è presente, la sua versione risolta prevale su quella del csproj; i `PackageReference` del csproj assenti dal lockfile vengono comunque aggiunti, così un lockfile vuoto o vecchio non nasconde pacchetti. Tutti i file XML sono letti con DTD vietate (XXE).
 
 ### 7.2 Gestione errori
 
 | Scenario | Comportamento |
 |----------|---------------|
 | `429` Rate Limit | Retry ×3 con backoff esponenziale |
-| `5xx` Server Error | Skip pacchetto, continua |
-| Timeout 10s | Usa cache se disponibile |
+| `5xx` Server Error | Il pacchetto è `queryfailed`, la scansione continua |
+| Timeout 10s | Usa cache se disponibile, altrimenti `queryfailed` (mai un risultato "pulito") |
+| Errore di rete o risposta vuota | `queryfailed`, avviso su stderr con il numero di pacchetti |
+| Versione non risolvibile | `unresolved`: non va a OSV e compare nel report |
 | `--offline` | Solo cache, zero HTTP |
 | Cache corrotta | Elimina + re-fetch |
 
@@ -519,6 +525,8 @@ Progetto (.csproj/.sln)
 - **Solo CLI**: l'Analyzer NuGet non può fare I/O di rete/filesystem
 - **Solo NuGet**: ecosistema `NuGet`, altri formati non analizzati
 - **Transitive solo con lockfile**: senza `packages.lock.json` le dipendenze transitive non sono risolte
+- **Lockfile vecchio**: la versione del lockfile prevale su quella del csproj; un lockfile non aggiornato può nascondere una versione diretta diversa (usa il restore in locked mode in CI)
+- **OSV in tempo reale**: nuove vulnerabilità pubblicate cambiano l'esito a parità di codice; il blocco `run` del JSON registra quando è stata fatta la query
 
 ---
 
@@ -532,6 +540,8 @@ Pattern **Strategy** — 4 implementazioni.
 | **JSON** | `-f json` | Machine-readable, post-processing |
 | **SARIF v2.1.0** | `-f sarif` | GitHub Code Scanning, Azure DevOps |
 | **CycloneDX 1.5** | `-f cyclonedx` | SBOM: pacchetti, licenze, vulnerabilità OSV |
+
+Il JSON ha `schemaVersion: 2`: `projectPath`, orari e durata stanno nel blocco `run`, e `analysis.policy` descrive la policy usata (solo il nome del file). Lo SARIF usa URI relativi con `%SRCROOT%` (imposta `--source-root` alla radice del repository in CI), `partialFingerprints`, `suppressions` per i finding soppressi da policy e `baselineState` su ogni risultato quando si usa `--baseline`.
 
 ### Mapping SARIF
 
@@ -744,6 +754,18 @@ Report ──────────────→ Console / JSON / SARIF / Cy
 
 Usa `--offline` dopo la prima esecuzione. Cache in `~/.sharpguard/cache/` con TTL 24h.
 
+### Exit code 3
+
+Argomenti non validi, `--policy` insieme a `--no-policy`, policy o baseline malformata (chiavi sconosciute o duplicate, eccezione senza `reason`, versione sbagliata, file mancante). Il messaggio su stderr indica il file e il campo.
+
+### I risultati SARIF puntano al file sbagliato
+
+Imposta `--source-root` alla radice del repository: GitHub e Azure DevOps risolvono gli URI SARIF rispetto a quella, non alla cartella passata con `--path`.
+
+### Pacchetti "queryfailed" o "unresolved"
+
+`queryfailed`: OSV non ha risposto; rilancia o usa `--offline` con cache calda. `unresolved`: la versione non è esatta (`$(Prop)`, range); aggiungi un `packages.lock.json` o una versione esplicita.
+
 ### L'Analyzer non produce warning
 
 1. Verifica `PrivateAssets` e `IncludeAssets` nel `PackageReference`
@@ -758,7 +780,7 @@ Usa `--offline` dopo la prima esecuzione. Cache in `~/.sharpguard/cache/` con TT
 
 | Pacchetto | Versione | Tipo |
 |-----------|----------|------|
-| `SharpGuard` | 1.0.0 | `dotnet tool` |
+| `SharpGuard` | 2.0.0 | `dotnet tool` |
 | `SharpGuard.Analyzers` | 1.0.0 | Roslyn Analyzer |
 
 ### Metadata
@@ -767,8 +789,8 @@ Usa `--offline` dopo la prima esecuzione. Cache in `~/.sharpguard/cache/` con TT
 |-------|--------|
 | Package ID (CLI) | `SharpGuard` |
 | Package ID (Analyzer) | `SharpGuard.Analyzers` |
-| Versione | `1.0.0` |
-| Autore | Paolino Salmone |
+| Versione (CLI) | `2.0.0` |
+| Autore | Paolino Salamone |
 | Licenza | MIT |
 | Sito | [sharpguard.lupala.com](https://sharpguard.lupala.com) |
 | Sito web | [lupala.com](https://lupala.com) |
