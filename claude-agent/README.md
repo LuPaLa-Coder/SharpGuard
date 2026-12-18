@@ -6,7 +6,7 @@ Agente AI per [Claude Code](https://claude.ai/code) che rileva e corregge automa
 
 - Esegue scansioni SAST + SCA con SharpGuard
 - Classifica i finding per severità e tipo
-- Applica fix automatiche per le 10 regole OWASP
+- Applica fix automatiche per le 20 regole OWASP
 - Verifica build e test dopo ogni modifica
 - Itera fino a zero finding (o minimo raggiungibile)
 
@@ -66,6 +66,16 @@ L'agente:
 | SG0008 | XXE | High |
 | SG0009 | TLS Validation Disabled | High |
 | SG0010 | Sensitive Data Logging | Medium |
+| SG0011 | LDAP Injection | High |
+| SG0012 | XPath Injection | High |
+| SG0013 | Cross-Site Scripting | High |
+| SG0014 | Open Redirect | Medium |
+| SG0015 | Server-Side Request Forgery | High |
+| SG0016 | Insecure Cookie | Medium |
+| SG0017 | Weak RSA Key | High |
+| SG0018 | Missing Authorization | Medium |
+| SG0019 | Information Exposure | Medium |
+| SG0020 | Time-of-check Time-of-use | Low |
 
 ## Vincoli di sicurezza
 

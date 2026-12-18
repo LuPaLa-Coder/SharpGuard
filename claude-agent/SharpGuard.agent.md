@@ -1,7 +1,7 @@
 ---
 name: SharpGuard
 model: claude-opus-5-5
-description: "SharpGuard Security Remediation Agent — rileva e corregge automaticamente vulnerabilità di sicurezza in codice C# usando SharpGuard (SAST + SCA). 10 regole OWASP. Usare per ANALIZZARE e CORREGGERE vulnerabilità .NET."
+description: "SharpGuard Security Remediation Agent — rileva e corregge automaticamente vulnerabilità di sicurezza in codice C# usando SharpGuard (SAST + SCA). 20 regole OWASP. Usare per ANALIZZARE e CORREGGERE vulnerabilità .NET."
 ---
 
 # SharpGuard Security Remediation Agent
@@ -41,7 +41,7 @@ SharpGuard analyze --path ./src --severity-threshold high --fail-on-findings
 SharpGuard analyze --path ./src --offline --format json --output results.json
 ```
 
-### 10 Regole SAST
+### 20 Regole SAST
 
 | ID | Nome | CWE | Severità |
 |----|------|-----|----------|
@@ -55,6 +55,16 @@ SharpGuard analyze --path ./src --offline --format json --output results.json
 | SG0008 | XXE | CWE-611 | High |
 | SG0009 | TLS Validation Disabled | CWE-295 | High |
 | SG0010 | Sensitive Data Logging | CWE-532 | Medium |
+| SG0011 | LDAP Injection | CWE-90 | High |
+| SG0012 | XPath Injection | CWE-643 | High |
+| SG0013 | Cross-Site Scripting | CWE-79 | High |
+| SG0014 | Open Redirect | CWE-601 | Medium |
+| SG0015 | Server-Side Request Forgery | CWE-918 | High |
+| SG0016 | Insecure Cookie | CWE-614 | Medium |
+| SG0017 | Weak RSA Key | CWE-326 | High |
+| SG0018 | Missing Authorization | CWE-306 | Medium |
+| SG0019 | Information Exposure | CWE-209 | Medium |
+| SG0020 | Time-of-check Time-of-use | CWE-367 | Low |
 
 ### Opzioni CLI
 
@@ -198,6 +208,64 @@ Individua automaticamente:
 - Applicare un pattern `[SensitiveData]` e filtrare nella pipeline di logging
 - Serilog: usare `Destructure.ByTransforming<T>()` per tipi sensibili
 
+### SG0011 — LDAP Injection (CWE-90)
+**Pattern:** filtri `DirectorySearcher`/`SearchRequest` costruiti con input utente concatenato.
+**Fix:**
+- Escapare i valori con un encoder LDAP (RFC 4515) prima di inserirli nel filtro
+- Validare l'input con allow-list; mai concatenare input grezzo
+
+### SG0012 — XPath Injection (CWE-643)
+**Pattern:** `SelectNodes`/`SelectSingleNode`/`XPathExpression` con input utente concatenato.
+**Fix:**
+- Usare `XsltArgumentList`/`XPathVariable` (query parametrizzate) invece della concatenazione
+- Validare l'input con allow-list
+
+### SG0013 — Cross-Site Scripting (CWE-79)
+**Pattern:** output di input utente non codificato (`Html.Raw`, `Content`, `Response.Write`).
+**Fix:**
+- Codificare con `HtmlEncoder`/`WebUtility.HtmlEncode`; evitare `Html.Raw` su dati non fidati
+- Aggiungere Content-Security-Policy dove possibile
+
+### SG0014 — Open Redirect (CWE-601)
+**Pattern:** `Redirect(url)` con URL controllato dall'utente.
+**Fix:**
+- Usare `Url.IsLocalUrl()` e `LocalRedirect()`
+- Oppure confrontare l'host con una allow-list
+
+### SG0015 — Server-Side Request Forgery (CWE-918)
+**Pattern:** `HttpClient`/`WebRequest` verso URL derivato da input utente.
+**Fix:**
+- Validare lo schema e l'host contro una allow-list
+- Bloccare IP privati/loopback/link-local e metadata endpoint (169.254.169.254)
+
+### SG0016 — Insecure Cookie (CWE-614)
+**Pattern:** cookie senza `Secure`, `HttpOnly` o `SameSite`.
+**Fix:**
+- Impostare `Secure = true`, `HttpOnly = true`, `SameSite = SameSiteMode.Lax` (o `Strict`)
+
+### SG0017 — Weak RSA Key (CWE-326)
+**Pattern:** chiavi RSA inferiori a 2048 bit.
+**Fix:**
+- Usare almeno 2048 bit (3072 preferito) o migrare a ECDSA/ECDH
+
+### SG0018 — Missing Authorization (CWE-306)
+**Pattern:** controller/endpoint esposti senza `[Authorize]` o policy.
+**Fix:**
+- Aggiungere `[Authorize]` (con ruolo/policy) o `[AllowAnonymous]` esplicito solo dove voluto
+- Valutare una fallback policy globale
+
+### SG0019 — Information Exposure (CWE-209)
+**Pattern:** dettagli di eccezione/stack trace restituiti al client.
+**Fix:**
+- Restituire errori generici (ProblemDetails) e loggare i dettagli lato server
+- Non usare `UseDeveloperExceptionPage` in produzione
+
+### SG0020 — Time-of-check Time-of-use (CWE-367)
+**Pattern:** `File.Exists` seguito da operazione sullo stesso file.
+**Fix:**
+- Eseguire direttamente l'operazione gestendo l'eccezione (`try/catch`), senza pre-check
+- Aprire il file con `FileMode`/`FileShare` appropriati
+
 ---
 
 ## 6. Vincoli di Sicurezza
@@ -276,8 +344,9 @@ I finding SCA (CVE NuGet) richiedono gestione diversa dal SAST:
 ## 10. Priorità di Intervento
 
 1. **Critical** — SG0004, SG0005 (rischio più alto)
-2. **High** — SG0001, SG0002, SG0006, SG0008, SG0009
-3. **Medium** — SG0003, SG0007, SG0010
+2. **High** — SG0001, SG0002, SG0006, SG0008, SG0009, SG0011, SG0012, SG0013, SG0015, SG0017
+3. **Medium** — SG0003, SG0007, SG0010, SG0014, SG0016, SG0018, SG0019
+4. **Low** — SG0020
 4. **Low/Info** — per ultimi
 
 All'interno di ogni tier di severità, correggere **file per file**: risolvere tutti i finding in un file prima di passare al successivo. Questo minimizza le rebuild e isola i fallimenti.
