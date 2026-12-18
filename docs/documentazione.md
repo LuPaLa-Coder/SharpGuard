@@ -2,7 +2,7 @@
 
 > **Strumento di analisi della sicurezza per .NET**  
 > SAST (Static Application Security Testing) + SCA (Software Composition Analysis)  
-> Versione 1.0.0 | Licenza MIT | [https://github.com/Lupala-coder/SharpGuard](https://github.com/Lupala-coder/SharpGuard)
+> Versione 2.0.0 | Licenza MIT | [https://sharpguard.lupala.com](https://sharpguard.lupala.com)
 
 ---
 
@@ -34,7 +34,7 @@ SharpGuard si distribuisce in **due pacchetti NuGet separati** che condividono l
 
 | Pacchetto NuGet | Tipo | Comando / Utilizzo | Scopo |
 |-----------------|------|-------------------|-------|
-| **`SharpGuard`** | `dotnet tool` | `SharpGuard analyze` | CLI standalone: SAST + SCA, report Console/JSON/SARIF |
+| **`SharpGuard`** | `dotnet tool` | `SharpGuard analyze` | CLI standalone: SAST + SCA, report Console/JSON/SARIF/CycloneDX |
 | **`SharpGuard.Analyzers`** | Roslyn Analyzer | `<PackageReference>` | Build-time: warning/error in IDE e `dotnet build` |
 
 **Principio chiave:** le regole SAST sono scritte **una sola volta** in `SharpGuard.Core` (`netstandard2.0`, zero I/O) e consumate da entrambi i pacchetti.
@@ -43,7 +43,7 @@ SharpGuard si distribuisce in **due pacchetti NuGet separati** che condividono l
 
 - **20 regole SAST** — copertura OWASP Top 10, CWE Top 25
 - **SCA via OSV.dev** — scansione dipendenze NuGet per CVE note, cache 24h
-- **3 formati**: Console, JSON, **SARIF v2.1.0** (GitHub/Azure DevOps)
+- **4 formati**: Console, JSON, **SARIF v2.1.0** (GitHub/Azure DevOps), **CycloneDX 1.5** (SBOM)
 - **Anti-falsi-positivi**: `SemanticModel.GetSymbolInfo()`, mai match testuali
 - **3 Code Fix** automatici in IDE
 - **Configurabile**: `.editorconfig`, `#pragma`, soppressione selettiva
@@ -124,20 +124,27 @@ SharpGuard analyze -p ./src -s high --fail-on-findings
 
 ```bash
 SharpGuard analyze [opzioni]
+SharpGuard baseline create [opzioni]
 ```
 
-**Tutte le opzioni vanno DOPO `analyze`.**
+**Tutte le opzioni vanno DOPO il comando.**
 
 ### 4.2 Opzioni
 
 | Opzione | Alias | Tipo | Default | Descrizione |
 |---------|-------|------|---------|-------------|
 | `--path` | `-p` | `string` | *(obbligatorio)* | Path a `.sln`, `.csproj`, o directory |
-| `--format` | `-f` | `string` | `console` | `console`, `json`, `sarif` |
+| `--format` | `-f` | `string` | `console` | `console`, `json`, `sarif`, `cyclonedx` |
 | `--output` | `-o` | `string` | stdout | File di output |
-| `--severity-threshold` | `-s` | `string` | *(tutte)* | `critical`, `high`, `medium`, `low`, `info` |
+| `--severity-threshold` | `-s` | `string` | *(tutte)* | `critical`, `high`, `medium`, `low`, `info`; prevale sulla soglia della policy |
 | `--offline` | | `bool` | `false` | Salta rete SCA, solo cache |
-| `--fail-on-findings` | | `bool` | `false` | Exit code 1 se finding presenti |
+| `--fail-on-findings` | | `bool` | `false` | Exit code 1 se restano finding dopo policy, baseline e soglia |
+| `--policy` | | `string` | *(auto)* | File di policy; senza, si usa `sharpguard.policy.json` nella radice scansionata se c'è |
+| `--no-policy` | | `bool` | `false` | Nessuna policy, nemmeno quella auto-scoperta; incompatibile con `--policy` (exit 3) |
+| `--baseline` | | `string` | *(nessuna)* | Baseline: si riportano solo i finding assenti dalla baseline |
+| `--source-root` | | `string` | radice scansionata | Radice per i percorsi nei report e le uri SARIF (`%SRCROOT%`); in CI va messa alla radice del repository. Fingerprint, baseline, policy e nome radice dello SBOM usano sempre la radice scansionata; se la radice scansionata è fuori da `--source-root` compare un avviso (percorsi assoluti) |
+
+`baseline create` accetta `--path`, `--output` (default `sharpguard.baseline.json` nella directory corrente), `--policy` e `--no-policy`.
 
 ### 4.3 Exit Code
 
@@ -145,8 +152,8 @@ SharpGuard analyze [opzioni]
 |--------|-------------|
 | `0` | Successo, nessun finding sopra soglia |
 | `1` | Finding trovati con `--fail-on-findings` |
-| `2` | Errore durante l'analisi |
-| `3` | Argomenti CLI non validi |
+| `2` | Errore durante l'analisi o percorso non trovato |
+| `3` | Argomenti, policy o baseline non validi |
 
 ### 4.4 Esempi
 
@@ -175,9 +182,18 @@ SharpGuard analyze -p ./src/Services/AuthService.cs
 1. **Caricamento**: MSBuildWorkspace (con fallback AdhocWorkspace)
 2. **SAST**: 20 regole ispezionano ogni syntax tree con `SemanticModel`
 3. **SCA**: dipendenze NuGet → OSV.dev API → cache 24h
-4. **Report**: aggregazione, filtro severità, writer del formato scelto
+4. **Audit**: ordinamento, fingerprint, policy → baseline → soglia di severità
+5. **Report**: writer del formato scelto
 
 ---
+
+### 4.6 Audit deterministico, policy, baseline e SBOM
+
+- **Determinismo**: stesso input e stessa risposta OSV danno output identico byte per byte. Ordine stabile, percorsi relativi alla radice scansionata o a `--source-root` (file fuori da quella radice: uri `file://` assoluta; `originalUriBaseIds` mai emesso), `fingerprint` stabile per ogni finding (non dipende dalla riga). Orari, durata e istante della query OSV stanno solo nel blocco JSON `run` e nelle `invocations` SARIF. Il JSON ha `"schemaVersion": 2`: `projectPath`, `startTime` e `durationSeconds` sono passati da `analysis` a `run`.
+- **SCA**: legge `packages.lock.json` (diretti e transitivi), `Directory.Packages.props` (con `VersionOverride`) e `packages.config`. Versioni non risolvibili (`$(Prop)`, range) sono `unresolved` e non vanno a OSV; nello SBOM diventano un solo componente per nome, senza versione (purl senza `@version`, niente campo `version`). Un `PackageReference` assente dal lockfile viene comunque analizzato con la versione del csproj o di `Directory.Packages.props`; senza versione da nessuna parte esce con versione `unspecified` e `unresolved`. Una query OSV fallita è `queryfailed`, mai un risultato pulito: i pacchetti non verificati (`queryfailed`, `unresolved`, `offline`) compaiono in `sca.packages` del JSON con `status`, nella proprietà CycloneDX `sharpguard:vulnerabilityStatus` e nel riepilogo console.
+- **Policy** (`sharpguard.policy.json` nella radice scansionata, oppure `--policy`): soglia, regole attive e severità, eccezioni con `reason` obbligatoria e `expires` opzionale (valida fino al giorno indicato, incluso, sulla data UTC). Chiavi sconosciute o duplicate, UTF-8 non valido o file malformato fermano l'analisi con exit code 3; id di regola sconosciuti danno solo un avviso. `-s` da riga di comando prevale sulla soglia della policy. Il report riporta sempre la policy usata (JSON `analysis.policy`, SARIF `runs[0].properties.policy`, riepilogo console): origine `explicit`/`auto`/`none`, nome del file, soglia effettiva, regole disabilitate, override di severità; i finding soppressi sono elencati con il motivo. In CI passa `--policy` con un file preso da un ref fidato, oppure `--no-policy`: una policy trovata nell'albero scansionato può essere aggiunta da chi propone la modifica, e SharpGuard lo segnala con un avviso quando alza la soglia, disabilita regole, cambia severità o ha eccezioni.
+- **Baseline**: `SharpGuard baseline create --path <p> --output <f>` e poi `analyze --baseline <f>`; si riportano solo i finding nuovi, con conteggio di nuovi, esistenti e risolti; in SARIF ogni risultato ha `baselineState`: i finding riportati sono `"new"`, i soppressi `"unchanged"` se il fingerprint è in baseline, altrimenti `"new"` (SARIF vuole la proprietà su tutti i risultati o su nessuno). Usa lo stesso `--path` per `baseline create` e `analyze`: i fingerprint dipendono dalla radice scansionata. Baseline mancante, malformata o con chiavi duplicate: exit code 3. Per l'upload SARIF su GitHub Code Scanning non combinare `--baseline`, a meno di accettare che i finding già in baseline spariscano dall'upload.
+- **SBOM**: `--format cyclonedx` produce CycloneDX 1.5 con dipendenze transitive e licenze lette dalla cache NuGet locale (macchine con cache diverse possono dare licenze diverse).
 
 ## 5. NuGet Analyzer — Utilizzo
 
@@ -480,21 +496,27 @@ try {
 
 ```
 Progetto (.csproj/.sln)
-  → Estrai PackageReference (XDocument)
+  → Pacchetti: packages.lock.json (diretti + transitivi) · Directory.Packages.props
+    (versioni centralizzate, VersionOverride) · packages.config · csproj
+    → Versione non risolvibile ($(Prop), range, nessuna versione)? → "unresolved", niente query
     → Cache? (~/.sharpguard/cache/, TTL 24h)
       → Cache valida: usa dati locali
       → Non in cache/scaduta: POST https://api.osv.dev/v1/query
         → Salva in cache
-  → List<VulnerabilityResult>
+  → List<VulnerabilityResult> ordinata per nome e versione
 ```
+
+Se un `packages.lock.json` è presente, la sua versione risolta prevale su quella del csproj; i `PackageReference` del csproj assenti dal lockfile vengono comunque aggiunti, così un lockfile vuoto o vecchio non nasconde pacchetti. Tutti i file XML sono letti con DTD vietate (XXE).
 
 ### 7.2 Gestione errori
 
 | Scenario | Comportamento |
 |----------|---------------|
 | `429` Rate Limit | Retry ×3 con backoff esponenziale |
-| `5xx` Server Error | Skip pacchetto, continua |
-| Timeout 10s | Usa cache se disponibile |
+| `5xx` Server Error | Il pacchetto è `queryfailed`, la scansione continua |
+| Timeout 10s | Usa cache se disponibile, altrimenti `queryfailed` (mai un risultato "pulito") |
+| Errore di rete o risposta vuota | `queryfailed`, avviso su stderr con il numero di pacchetti |
+| Versione non risolvibile | `unresolved`: non va a OSV e compare nel report |
 | `--offline` | Solo cache, zero HTTP |
 | Cache corrotta | Elimina + re-fetch |
 
@@ -502,19 +524,24 @@ Progetto (.csproj/.sln)
 
 - **Solo CLI**: l'Analyzer NuGet non può fare I/O di rete/filesystem
 - **Solo NuGet**: ecosistema `NuGet`, altri formati non analizzati
-- **Dipendenze dirette**: non vengono risolte le transitive
+- **Transitive solo con lockfile**: senza `packages.lock.json` le dipendenze transitive non sono risolte
+- **Lockfile vecchio**: la versione del lockfile prevale su quella del csproj; un lockfile non aggiornato può nascondere una versione diretta diversa (usa il restore in locked mode in CI)
+- **OSV in tempo reale**: nuove vulnerabilità pubblicate cambiano l'esito a parità di codice; il blocco `run` del JSON registra quando è stata fatta la query
 
 ---
 
 ## 8. Formati di Report
 
-Pattern **Strategy** — 3 implementazioni.
+Pattern **Strategy** — 4 implementazioni.
 
 | Formato | Opzione | Uso |
 |---------|---------|-----|
 | **Console** | `-f console` (default) | Output umano, raggruppato per severità |
 | **JSON** | `-f json` | Machine-readable, post-processing |
 | **SARIF v2.1.0** | `-f sarif` | GitHub Code Scanning, Azure DevOps |
+| **CycloneDX 1.5** | `-f cyclonedx` | SBOM: pacchetti, licenze, vulnerabilità OSV |
+
+Il JSON ha `schemaVersion: 2`: `projectPath`, orari e durata stanno nel blocco `run`, e `analysis.policy` descrive la policy usata (solo il nome del file). Lo SARIF usa URI relativi con `%SRCROOT%` (imposta `--source-root` alla radice del repository in CI), `partialFingerprints`, `suppressions` per i finding soppressi da policy e `baselineState` su ogni risultato quando si usa `--baseline`.
 
 ### Mapping SARIF
 
@@ -601,6 +628,8 @@ jobs:
       - run: |
           SharpGuard analyze \
             --path ./src \
+            --source-root . \
+            --no-policy \
             --format sarif \
             --severity-threshold high \
             --output sharpguard.sarif \
@@ -621,6 +650,8 @@ steps:
   - script: |
       SharpGuard analyze \
         --path $(Build.SourcesDirectory)/src \
+        --source-root $(Build.SourcesDirectory) \
+        --no-policy \
         --format sarif \
         --output $(Build.ArtifactStagingDirectory)/sharpguard.sarif \
         --severity-threshold high \
@@ -639,7 +670,7 @@ sharpguard:
   image: mcr.microsoft.com/dotnet/sdk:8.0
   script:
     - dotnet tool install --global SharpGuard
-    - SharpGuard analyze -p ./src -f sarif -o sharpguard.sarif -s high --fail-on-findings
+    - SharpGuard analyze -p ./src --source-root . --no-policy -f sarif -o sharpguard.sarif -s high --fail-on-findings
   artifacts:
     paths: [sharpguard.sarif]
     when: always
@@ -673,7 +704,10 @@ Compilatore Roslyn ──→ SyntaxTree + SemanticModel
 Finding ─────────────→ Severità, CWE, file, linea, messaggio, remediation
         │
         ▼
-Report ──────────────→ Console / JSON / SARIF
+Audit ───────────────→ Ordine, fingerprint, policy → baseline → soglia
+        │
+        ▼
+Report ──────────────→ Console / JSON / SARIF / CycloneDX
 ```
 
 ### 11.3 SAST vs SCA
@@ -720,6 +754,18 @@ Report ──────────────→ Console / JSON / SARIF
 
 Usa `--offline` dopo la prima esecuzione. Cache in `~/.sharpguard/cache/` con TTL 24h.
 
+### Exit code 3
+
+Argomenti non validi, `--policy` insieme a `--no-policy`, policy o baseline malformata (chiavi sconosciute o duplicate, eccezione senza `reason`, versione sbagliata, file mancante). Il messaggio su stderr indica il file e il campo.
+
+### I risultati SARIF puntano al file sbagliato
+
+Imposta `--source-root` alla radice del repository: GitHub e Azure DevOps risolvono gli URI SARIF rispetto a quella, non alla cartella passata con `--path`.
+
+### Pacchetti "queryfailed" o "unresolved"
+
+`queryfailed`: OSV non ha risposto; rilancia o usa `--offline` con cache calda. `unresolved`: la versione non è esatta (`$(Prop)`, range); aggiungi un `packages.lock.json` o una versione esplicita.
+
 ### L'Analyzer non produce warning
 
 1. Verifica `PrivateAssets` e `IncludeAssets` nel `PackageReference`
@@ -734,7 +780,7 @@ Usa `--offline` dopo la prima esecuzione. Cache in `~/.sharpguard/cache/` con TT
 
 | Pacchetto | Versione | Tipo |
 |-----------|----------|------|
-| `SharpGuard` | 1.0.0 | `dotnet tool` |
+| `SharpGuard` | 2.0.0 | `dotnet tool` |
 | `SharpGuard.Analyzers` | 1.0.0 | Roslyn Analyzer |
 
 ### Metadata
@@ -743,10 +789,11 @@ Usa `--offline` dopo la prima esecuzione. Cache in `~/.sharpguard/cache/` con TT
 |-------|--------|
 | Package ID (CLI) | `SharpGuard` |
 | Package ID (Analyzer) | `SharpGuard.Analyzers` |
-| Versione | `1.0.0` |
-| Autore | Paolino Salmone |
+| Versione (CLI) | `2.0.0` |
+| Autore | Paolino Salamone |
 | Licenza | MIT |
-| Repository | [github.com/Lupala-coder/SharpGuard](https://github.com/Lupala-coder/SharpGuard) |
+| Repository | [github.com/LuPaLa-Coder/SharpGuard](https://github.com/LuPaLa-Coder/SharpGuard) |
+| Sito | [sharpguard.lupala.com](https://sharpguard.lupala.com) |
 | Sito web | [lupala.com](https://lupala.com) |
 
 ### Link esterni
@@ -760,7 +807,7 @@ Usa `--offline` dopo la prima esecuzione. Cache in `~/.sharpguard/cache/` con TT
 
 ## Licenza
 
-MIT — vedi [LICENSE](https://github.com/Lupala-coder/SharpGuard/blob/main/LICENSE).
+MIT — vedi [LICENSE](https://github.com/LuPaLa-Coder/SharpGuard/blob/main/LICENSE).
 
 ## Autore
 
